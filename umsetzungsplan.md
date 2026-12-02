@@ -138,7 +138,7 @@ Aufbau in `app/`:
 - `main.py`: Fenster mit Livebild, Rahmen und erkannter Augenzahl an jedem Würfel, Statusbereich, Button „Scharfschalten“, Bilder pro Sekunde.
 - Stabilitätsfilter: Ergebnis nach 5 gleichen Bildern, spätestens 2 s nach Stillstand.
 - Ziel ≥ 10 Bilder pro Sekunde auch auf dem Laptop ohne Grafikkarte prüfen (zwei kleine Modelle plus OpenCV sollten das schaffen; sonst Stufe 2 nur auf stabilen Bildern ausführen).
-- `testmodus.py`: **Bestätigen und Korrigieren** (Wunsch von Chris, siehe unten).
+- Testmodus **Bestätigen und Korrigieren** (Wunsch von Chris, siehe unten): umgesetzt am 02.12.2026 direkt in `live.py` (Menüpunkt 7). Gespeichert wird nach `Teachbilder/wurf/live/` mit YOLO-Label, Bilder mit falschem Rahmen nach `nachlabeln/`, jede Bewertung in `live_protokoll.csv`.
 
 #### Testmodus: Bestätigen und Korrigieren (Human in the Loop)
 Nach dem Korrekturprinzip aus dem Schere-Stein-Papier-Projekt (`teachable-ki` im Unibrain): Die KI rät, der Mensch bestätigt oder korrigiert, alles landet in einem Gedächtnis, und damit wird nachtrainiert.
