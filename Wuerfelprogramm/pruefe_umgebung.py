@@ -51,7 +51,8 @@ def pruefe_pakete() -> bool:
 
 
 def quelle(wert: str):
-    return int(wert) if wert.isdigit() else wert
+    from kamera import kamera_quelle
+    return kamera_quelle(wert)
 
 
 def zeige_kamera(src, mit_yolo: bool) -> None:

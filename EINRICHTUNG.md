@@ -120,6 +120,8 @@ App **DroidCam** oder **IP Webcam** auf dem Android-Handy installieren, Handy un
 python pruefe_umgebung.py --kamera http://192.168.0.23:8080/video
 ```
 
+Bei **DroidCam** reicht nur die IP, z. B. `--kamera 192.168.0.23` (wird zu `http://192.168.0.23:4747/video`).
+
 ## Ordner und Dateien
 
 | Ort | Inhalt |

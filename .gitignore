@@ -21,3 +21,6 @@ yolo11n*.pt
 
 # Protokoll des Einrichtungsskripts
 einrichten.log
+
+# zuletzt benutzte Kamera (starten.py)
+Wuerfelprogramm/.letzte_kamera

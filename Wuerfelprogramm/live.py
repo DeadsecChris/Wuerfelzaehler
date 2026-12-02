@@ -41,6 +41,7 @@ import cv2
 import numpy as np
 
 from datensaetze import KLASSEN, STANDARD_QUELLE, ausschnitt
+from kamera import kamera_quelle
 
 ORDNER = Path(__file__).resolve().parent
 MODELLE = ORDNER / "modelle"
@@ -213,7 +214,7 @@ def nachtrainieren() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Live-Erkennung mit Testmodus")
-    ap.add_argument("--kamera", default="0", help="Kamera-Nummer oder URL der Handy-Kamera")
+    ap.add_argument("--kamera", default="0", help="Kamera-Nummer, IP der DroidCam-App oder URL")
     ap.add_argument("--schwelle", type=float, default=0.5, help="Mindest-Sicherheit Stufe 1 (Standard 0.5)")
     ap.add_argument("--bilder", type=Path, default=STANDARD_QUELLE, help="Bilderordner (OneDrive)")
     args = ap.parse_args()
@@ -224,7 +225,7 @@ def main() -> int:
     if not args.bilder.is_dir():
         print(f"Bilderordner nicht gefunden: {args.bilder} (Testmodus speichert dorthin). Mit --bilder angeben.")
         return 1
-    quelle = int(args.kamera) if args.kamera.isdigit() else args.kamera
+    quelle = kamera_quelle(args.kamera)
     kamera = cv2.VideoCapture(quelle)
     if not kamera.isOpened():
         print(f"Kamera {args.kamera} lässt sich nicht öffnen. Andere Nummer oder URL probieren.")
