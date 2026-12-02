@@ -15,8 +15,8 @@ Die bisherigen Trainingsfotos stammen von der Handy-Fotoapp mit hoher Auflösung
 ## 1. Kamera verbinden
 
 1. App **DroidCam** auf dem Handy öffnen. Handy und Laptop müssen im selben WLAN sein.
-2. Die App zeigt die Adresse, z. B. `192.168.99.157:4747`. Die Adresse für unser Programm lautet dann:
-   `http://192.168.99.157:4747/video` (nur **ein** Schrägstrich vor `video`)
+2. Die App zeigt die Adresse, z. B. `192.168.99.157:4747`. Im Programm reicht es, nur die **IP** einzugeben: `192.168.99.157`.
+   Daraus wird automatisch `http://192.168.99.157:4747/video`. Beim nächsten Start genügt Enter, dann wird die letzte Kamera wieder benutzt.
 3. Das Bild geht immer nur an **ein** Programm. Browser-Tab und DroidCam-Client am Laptop deshalb vorher schließen.
 4. Handy fest **senkrecht über** dem Tisch befestigen (Halterung oder Bücherstapel), ca. 30 bis 40 cm Abstand, wie beim Livetest.
 
@@ -24,7 +24,7 @@ Alternativ per USB: DroidCam-Client für Windows plus USB-Debugging am Handy. Da
 
 ## 2. Fotos aufnehmen
 
-`starten.py` → **3 „Fotos aufnehmen“** → als Kamera die DroidCam-Adresse eingeben.
+`starten.py` → **3 „Fotos aufnehmen“** → als Kamera nur die IP aus der DroidCam-App eingeben.
 
 | Taste | Wirkung |
 |---|---|
@@ -73,7 +73,7 @@ Mit `t` auf **Test** umschalten und **2 Fotos pro Klasse** aufnehmen, ebenfalls 
 
 1. `starten.py` → **5 „Datensätze erzeugen“**. Danach den Bericht und kurz `datensaetze/kontrolle/` ansehen, ob alle Rahmen sitzen.
 2. `starten.py` → **6 „Modelle trainieren“** → **`2`** (nur Stufe 2, ca. 5 Minuten).
-3. `starten.py` → **7 „Live-Erkennung“** mit der DroidCam-Adresse, bei verschiedenem Licht testen.
+3. `starten.py` → **7 „Live-Erkennung“** mit der IP aus der DroidCam-App, bei verschiedenem Licht testen.
 4. Die Zeile „Stufe 2 auf den Testbildern: x von y richtig“ notieren. Sie kommt in den Ergebnisbericht.
 
 Stufe 1 wird später einmal voll neu trainiert, am besten auf dem Gaming-PC (`6` → `v`). Dann lernt auch sie die neuen Lichtsituationen.

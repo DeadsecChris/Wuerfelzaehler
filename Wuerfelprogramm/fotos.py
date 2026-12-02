@@ -28,6 +28,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from kamera import kamera_quelle
+
 STANDARD_BILDER = Path(r"C:\Users\chris\OneDrive\Bilder_wuerfelzaehler")
 SITUATIONEN = {"wurf": ["W1", "W2", "W3", "W4", "W5"], "einzel": ["E1", "E2", "E3"]}
 KLASSEN_TASTEN = {"1": "wuerfel_1", "2": "wuerfel_2", "3": "wuerfel_3", "4": "wuerfel_4",
@@ -80,7 +82,7 @@ def speichere(pfad: Path, bild: np.ndarray) -> bool:
 
 
 def oeffne_kamera(quelle: str, breite: int, hoehe: int) -> cv2.VideoCapture:
-    q = int(quelle) if quelle.isdigit() else quelle
+    q = kamera_quelle(quelle)
     kamera = cv2.VideoCapture(q, cv2.CAP_DSHOW) if isinstance(q, int) and sys.platform == "win32" else cv2.VideoCapture(q)
     if isinstance(q, int):
         kamera.set(cv2.CAP_PROP_FRAME_WIDTH, breite)
@@ -100,7 +102,7 @@ def zeichne_text(bild: np.ndarray, zeilen: list[str]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Fotos für den Würfel-Datensatz aufnehmen")
-    ap.add_argument("--kamera", default="0", help="Kamera-Nummer (0, 1, ...) oder URL der Handy-Kamera")
+    ap.add_argument("--kamera", default="0", help="Kamera-Nummer (0, 1, ...), IP der DroidCam-App oder URL")
     ap.add_argument("--bilder", type=Path, default=STANDARD_BILDER, help="Bilderordner mit Teachbilder/ und Testbilder/")
     ap.add_argument("--breite", type=int, default=1920, help="gewünschte Bildbreite (Standard 1920)")
     ap.add_argument("--hoehe", type=int, default=1080, help="gewünschte Bildhöhe (Standard 1080)")

@@ -43,17 +43,33 @@ def starte(*befehl) -> int:
         return 130
 
 
+def frage_kamera() -> str:
+    """Fragt nach der Kamera und merkt sich die letzte Eingabe (Enter = wie letztes Mal)."""
+    datei = ORDNER / ".letzte_kamera"
+    try:
+        letzte = datei.read_text(encoding="utf-8").strip() or "0"
+    except OSError:
+        letzte = "0"
+    print("Kamera: 0 = Laptopkamera, 1/2 = weitere Kamera, oder nur die IP aus der DroidCam-App (z. B. 192.168.99.157)")
+    quelle = input(f"Kamera [{letzte}]: ").strip() or letzte
+    try:
+        datei.write_text(quelle, encoding="utf-8")
+    except OSError:
+        pass
+    return quelle
+
+
 def pruefen() -> int:
     return starte(sys.executable, "pruefe_umgebung.py")
 
 
 def kamera() -> int:
-    quelle = input("Kamera-Nummer oder URL [0]: ").strip() or "0"
+    quelle = frage_kamera()
     return starte(sys.executable, "pruefe_umgebung.py", "--yolo", quelle)
 
 
 def fotos() -> int:
-    quelle = input("Kamera-Nummer oder URL [0]: ").strip() or "0"
+    quelle = frage_kamera()
     return starte(sys.executable, "fotos.py", "--kamera", quelle)
 
 
@@ -76,7 +92,7 @@ def trainieren() -> int:
 
 
 def live() -> int:
-    quelle = input("Kamera-Nummer oder URL [0]: ").strip() or "0"
+    quelle = frage_kamera()
     return starte(sys.executable, "live.py", "--kamera", quelle)
 
 
