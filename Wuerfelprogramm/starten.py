@@ -95,7 +95,7 @@ PUNKTE = {
     "4": ("labelstudio", "Label Studio starten", labelstudio),
     "5": ("datensaetze", "Datensätze aus den Fotos erzeugen", datensaetze),
     "6": ("trainieren", "Modelle trainieren", trainieren),
-    "7": ("live", "Live-Erkennung mit Kamera", live),
+    "7": ("live", "Live-Erkennung mit Testmodus (bestätigen/korrigieren)", live),
 }
 
 
