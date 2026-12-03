@@ -12,6 +12,8 @@ Testmodus (Prinzip wie beim Schere-Stein-Papier-Projekt):
                            Bei J wird das Bild mit den erkannten Klassen gespeichert.
     Korrigieren (Taste K)  Bild wird eingefroren. Objekt anklicken (oder Tab), richtige
                            Klasse wählen (1-6, K = Kopf, Z = Zahl), Enter speichert.
+                           Hat Stufe 1 Würfel und Münze verwechselt, stellt die Klasse
+                           auch die Oberklasse um (z. B. "Würfel" -> K = Münze Kopf).
     Rahmen falsch (R)      im Korrigieren-Modus: Bild kommt zum Nachlabeln in Label Studio.
     Teach/Test (T)         gespeicherte Bilder gehen nach Teachbilder (Standard) oder Testbilder.
 
@@ -105,6 +107,8 @@ def ergebnis_text(objekte: list[dict]) -> str:
     augen = [int(o["klasse"][-1]) for o in objekte if o["wuerfel"] and o["klasse"]]
     muenze = [o["klasse"] for o in objekte if not o["wuerfel"]]
     if not augen:
+        if len(muenze) == 1:                 # nur Münze im Bild (z. B. zum Üben/Korrigieren)
+            return f"Muenze: {KURZ[muenze[0]] if muenze[0] else 'unsicher'}  (keine Wuerfel)"
         return "Keine Wuerfel erkannt"
     if len(muenze) != 1:
         return f"Augen: {' '.join(map(str, augen))}  |  Muenze: {'keine' if not muenze else 'mehrere'}"
@@ -364,9 +368,10 @@ def main() -> int:
                 neu = KLASSEN_TASTEN[aktion]
                 o = objekte[auswahl]
                 if o["wuerfel"] != neu.startswith("wuerfel"):
-                    melde("Rahmen ist als " + ("Wuerfel" if o["wuerfel"] else "Muenze")
-                          + " erkannt. Falsche Oberklasse? Dann R = Rahmen falsch.")
-                    continue
+                    # Stufe 1 hat Würfel und Münze verwechselt: Rahmen passt, nur die Oberklasse
+                    # stimmt nicht. Das Label (8 Klassen) legt beide Stufen fest, also einfach umstellen.
+                    o["wuerfel"] = neu.startswith("wuerfel")
+                    melde(f"Objekt {auswahl + 1} ist jetzt " + ("Wuerfel" if o["wuerfel"] else "Muenze") + ".")
                 o["klasse"] = neu        # erneut drücken überschreibt; weiter zum nächsten Objekt mit Tab/Klick
             elif aktion == "enter":
                 offen = [i + 1 for i, o in enumerate(objekte) if o["klasse"] is None]
