@@ -7,14 +7,21 @@ Ablauf je Bild:
     4. Münze: Zahl ab 80 %, Kopf bis 20 %, dazwischen "unsicher".
     5. Ergebnis: Kopf = Summe der Augen, Zahl = Produkt.
 
-Testmodus (Prinzip wie beim Schere-Stein-Papier-Projekt):
-    Bestätigen (Taste B)   Bild wird eingefroren, Nachfrage "Stimmt das?" (J/N).
-                           Bei J wird das Bild mit den erkannten Klassen gespeichert.
-    Korrigieren (Taste K)  Bild wird eingefroren. Objekt anklicken (oder Tab), richtige
-                           Klasse wählen (1-6, K = Kopf, Z = Zahl), Enter speichert.
-                           Hat Stufe 1 Würfel und Münze verwechselt, stellt die Klasse
-                           auch die Oberklasse um (z. B. "Würfel" -> K = Münze Kopf).
-    Rahmen falsch (R)      im Korrigieren-Modus: Bild kommt zum Nachlabeln in Label Studio.
+Festhalten: Jedes Objekt wird über mehrere Kamerabilder verfolgt. Ist seine Klasse
+FEST_BILDER Bilder lang (mindestens FEST_ANTEIL davon) gleich, wird sie festgehalten
+(grün, "fest") und flackert nicht mehr. Wird das Objekt bewegt, beginnt es von vorn.
+Das Ergebnis oben erscheint erst, wenn alle Objekte fest sind.
+
+Testmodus "Würfelbild prüfen" (Prinzip wie beim Schere-Stein-Papier-Projekt):
+    Bestätigen (Taste B)   Bild wird eingefroren: "Stimmt das ganze Würfelbild?"
+                           J = alles richtig, speichern. N = einzeln durchgehen.
+    Durchgehen (Taste K)   Bild wird eingefroren, die Objekte werden der Reihe nach
+                           markiert. Je Objekt: J/Enter = richtig (weiter), oder erst
+                           1-6 / K = Kopf / Z = Zahl wählen (überschreibbar) und dann J.
+                           Nach dem letzten Objekt wird gespeichert. Backspace = zurück,
+                           Klick = Objekt direkt wählen. Hat Stufe 1 Würfel und Münze
+                           verwechselt, stellt die Klasse auch die Oberklasse um.
+    Rahmen falsch (R)      beim Durchgehen: Bild kommt zum Nachlabeln in Label Studio.
     Teach/Test (T)         gespeicherte Bilder gehen nach Teachbilder (Standard) oder Testbilder.
 
 Bestätigte/korrigierte Bilder kommen zuerst in den lokalen Live-Speicher:
@@ -25,7 +32,7 @@ Bilderordner (OneDrive) zu den anderen Fotos. Direkt im Bilderordner landen:
     nachlabeln/live_<Zeit>.jpg                      Bilder mit falschen/fehlenden Rahmen
     live_protokoll.csv                              jede Bewertung (richtig/falsch)
 
-Tasten im Livebild: B, K, T, + / - (Schwelle Stufe 1), Q = Beenden.
+Tasten im Livebild: B = bestätigen, K = durchgehen, T, + / - (Schwelle Stufe 1), Q = Beenden.
 
 Aufruf:  python live.py [--kamera 0|URL] [--schwelle 0.5] [--bilder ORDNER]
 """
@@ -33,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import Counter, deque
 import math
 import subprocess
 import sys
@@ -49,6 +57,8 @@ from kamera import Kamera, kamera_quelle
 ORDNER = Path(__file__).resolve().parent
 MODELLE = ORDNER / "modelle"
 GRUEN, GELB, ROT, WEISS, GRAU, BLAU = (0, 200, 0), (0, 220, 255), (0, 0, 255), (255, 255, 255), (90, 90, 90), (255, 160, 0)
+FEST_BILDER = 8                                # so viele Kamerabilder ...
+FEST_ANTEIL = 0.8                              # ... davon mind. 80 % gleich -> Klasse festhalten
 LEISTE = 56                                    # Höhe der Button-Leiste unter dem Bild
 KLASSEN_TASTEN = {"1": "wuerfel_1", "2": "wuerfel_2", "3": "wuerfel_3", "4": "wuerfel_4",
                   "5": "wuerfel_5", "6": "wuerfel_6", "k": "muenze_kopf", "z": "muenze_zahl"}
@@ -101,6 +111,59 @@ def erkenne(m1, m2, bild: np.ndarray, schwelle: float) -> list[dict]:
                             erkannt=klasse, text=text_, farbe=farbe, conf=float(box.conf)))
     objekte.sort(key=lambda o: (o["xyxy"][0], o["xyxy"][1]))   # von links nach rechts nummerieren
     return objekte
+
+
+def _iou(a, b) -> float:
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    schnitt = ix * iy
+    flaeche = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - schnitt
+    return schnitt / flaeche if flaeche > 0 else 0.0
+
+
+def _verschoben(alt, neu) -> bool:
+    """Mitte um mehr als 30 % der Objektgröße gewandert -> neu gewürfelt/bewegt."""
+    groesse = max(alt[2] - alt[0], alt[3] - alt[1], 1)
+    dx = (alt[0] + alt[2] - neu[0] - neu[2]) / 2
+    dy = (alt[1] + alt[3] - neu[1] - neu[3]) / 2
+    return math.hypot(dx, dy) > 0.3 * groesse
+
+
+class Verfolger:
+    """Verfolgt die Objekte über mehrere Kamerabilder und hält sichere Klassen fest."""
+
+    def __init__(self) -> None:
+        self.spuren: list[dict] = []
+
+    def aktualisiere(self, objekte: list[dict]) -> None:
+        for s in self.spuren:
+            s["gefunden"] = False
+        for o in sorted(objekte, key=lambda o: -o["conf"]):
+            kandidaten = [(_iou(o["xyxy"], s["xyxy"]), s) for s in self.spuren if not s["gefunden"]]
+            wert, spur = max(kandidaten, key=lambda k: k[0], default=(0.0, None))
+            if spur is None or wert < 0.3:
+                spur = dict(verlauf=deque(maxlen=FEST_BILDER), fest=None)
+                self.spuren.append(spur)
+            elif _verschoben(spur["xyxy"], o["xyxy"]):
+                spur["verlauf"].clear()
+                spur["fest"] = None
+            spur.update(xyxy=o["xyxy"], gefunden=True, weg=0)
+            spur["verlauf"].append((o["wuerfel"], o["klasse"]))
+            if len(spur["verlauf"]) == FEST_BILDER:
+                (wuerfel, klasse), anzahl = Counter(spur["verlauf"]).most_common(1)[0]
+                if klasse is not None and anzahl >= FEST_ANTEIL * FEST_BILDER:
+                    spur["fest"] = (wuerfel, klasse)       # auch Umstellen, wenn es lange anders aussieht
+            if spur["fest"]:
+                o["wuerfel"], o["klasse"] = spur["fest"]
+                o["erkannt"] = o["klasse"]
+                o["text"], o["farbe"], o["fest"] = f"{KURZ[o['klasse']]} fest", GRUEN, True
+            else:
+                o["fest"] = False
+                o["fortschritt"] = len(spur["verlauf"]) / FEST_BILDER
+        for s in self.spuren:
+            if not s["gefunden"]:
+                s["weg"] += 1
+        self.spuren = [s for s in self.spuren if s["weg"] <= 5]   # ca. 5 Bilder verschwunden -> vergessen
 
 
 def ergebnis_text(objekte: list[dict]) -> str:
@@ -172,12 +235,15 @@ def text(bild, t, pos, farbe=WEISS, skala=0.6):
 def zeichne_objekte(anzeige, objekte, nummern=False, auswahl=-1):
     for i, o in enumerate(objekte):
         x1, y1, x2, y2 = o["xyxy"]
-        farbe = BLAU if i == auswahl else o["farbe"]
+        farbe = BLAU if i == auswahl else (GRUEN if o.get("geprueft") else o["farbe"])
         cv2.rectangle(anzeige, (x1, y1), (x2, y2), farbe, 4 if i == auswahl else 2)
         name = "Wuerfel" if o["wuerfel"] else "Muenze"
+        if not nummern and not o.get("fest") and "fortschritt" in o:     # Balken bis zum Festhalten
+            cv2.rectangle(anzeige, (x1, y2 + 4), (x1 + int((x2 - x1) * o["fortschritt"]), y2 + 9), farbe, -1)
         if nummern:
             geaendert = " (korr.)" if o["klasse"] != o["erkannt"] else ""
-            beschriftung = f"{i + 1}: {name} {KURZ[o['klasse']]}{geaendert}"
+            ok = " OK" if o.get("geprueft") else ""
+            beschriftung = f"{i + 1}: {name} {KURZ[o['klasse']]}{geaendert}{ok}"
         else:
             beschriftung = f"{name} {o['conf']:.0%}: {o['text']}"
         (tw, _), _ = cv2.getTextSize(beschriftung, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1)
@@ -240,7 +306,8 @@ def main() -> int:
     cv2.setMouseCallback(fenster, lambda ev, x, y, *_: klick.update(pos=(x, y)) if ev == cv2.EVENT_LBUTTONDOWN else None)
 
     schwelle, ziel = args.schwelle, "teach"
-    modus = "live"                 # live | bestaetigen | korrigieren
+    modus = "live"                 # live | bestaetigen | pruefen
+    verfolger = Verfolger()
     eingefroren, objekte, auswahl = None, [], 0
     bewertet = richtig_gezaehlt = gespeichert = 0
     meldung, meldung_bis = "", 0.0
@@ -268,35 +335,41 @@ def main() -> int:
                 print("Kein Bild von der Kamera.")
                 break
             objekte = erkenne(m1, m2, bild, schwelle)
+            verfolger.aktualisiere(objekte)
             anzeige = bild.copy()
             zeichne_objekte(anzeige, objekte)
             jetzt = time.time()
             fps = 0.9 * fps + 0.1 / max(jetzt - letzte, 1e-6)
             letzte = jetzt
-            kopf1 = ergebnis_text(objekte)
+            n_fest = sum(o["fest"] for o in objekte)
+            if objekte and n_fest < len(objekte):
+                kopf1 = f"Ruhig halten ... {n_fest} von {len(objekte)} Objekten fest"
+            else:
+                kopf1 = ergebnis_text(objekte)
             quote = f"  |  Testmodus: {richtig_gezaehlt}/{bewertet} richtig" if bewertet else ""
             kopf2 = f"{fps:.0f} FPS  |  Schwelle {schwelle:.0%}  |  Ziel: {'TEACH' if ziel == 'teach' else 'TEST'}{quote}"
-            knoepfe = [[("Bestaetigen (B)", "b"), ("Korrigieren (K)", "k"),
+            knoepfe = [[("Bestaetigen (B)", "b"), ("Durchgehen (K)", "k"),
                         (f"Ziel: {'Teach' if ziel == 'teach' else 'Test'} (T)", "t"), ("Beenden (Q)", "q")]]
         else:
             anzeige = eingefroren.copy()
-            zeichne_objekte(anzeige, objekte, nummern=True, auswahl=auswahl if modus == "korrigieren" else -1)
+            zeichne_objekte(anzeige, objekte, nummern=True, auswahl=auswahl if modus == "pruefen" else -1)
             if modus == "bestaetigen":
-                kopf1 = "Stimmt das?  " + ergebnis_text(objekte)
-                kopf2 = "J = ja, speichern   |   N = nein, zurueck   |   K = korrigieren"
-                knoepfe = [[("Ja, stimmt (J)", "j"), ("Korrigieren (K)", "k"), ("Abbrechen (N)", "n")]]
+                kopf1 = "Stimmt das ganze Wuerfelbild?  " + ergebnis_text(objekte)
+                kopf2 = "J = ja, alles richtig, speichern   |   N = nein, einzeln durchgehen   |   Esc = abbrechen"
+                knoepfe = [[("Ja, alles richtig (J)", "j"), ("Einzeln durchgehen (N)", "n"), ("Abbrechen (Esc)", "esc")]]
             else:
                 o = objekte[auswahl]
                 art = "Wuerfel" if o["wuerfel"] else "Muenze"
+                nr = f"Objekt {auswahl + 1}/{len(objekte)} ({art})"
                 if o["klasse"] != o["erkannt"]:
-                    kopf1 = f"Objekt {auswahl + 1} ({art}): erkannt {KURZ[o['erkannt']]} -> gewaehlt {KURZ[o['klasse']]}"
+                    kopf1 = f"{nr}: {KURZ[o['erkannt']]} -> {KURZ[o['klasse']]}  (J = weiter)"
                 else:
-                    kopf1 = f"Objekt {auswahl + 1} ({art}): erkannt {KURZ[o['erkannt']]}, richtige Klasse waehlen"
+                    kopf1 = f"{nr}: erkannt {KURZ[o['erkannt']]}. Richtig?"
                 aktiv = next((k for k, v in KLASSEN_TASTEN.items() if v == o["klasse"]), None)
-                kopf2 = "Klick/Tab = Objekt  |  1-6, K, Z = Klasse  |  Enter = speichern  |  R = Rahmen falsch  |  Esc"
+                kopf2 = "J = richtig  |  1-6/K/Z = korrigieren  |  Backspace = zurueck  |  R = Rahmen falsch"
                 knoepfe = [[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"),
                             ("Kopf", "K"), ("Zahl", "Z")],
-                           [("Naechstes Objekt (Tab)", "tab"), ("Speichern (Enter)", "enter"),
+                           [("Richtig, weiter (J)", "j"), ("Zurueck", "zurueck"),
                             ("Rahmen falsch (R)", "r"), ("Abbrechen (Esc)", "esc")]]
 
         h, w = anzeige.shape[:2]
@@ -305,7 +378,7 @@ def main() -> int:
         text(anzeige, kopf2, (10, 54), (200, 200, 200), 0.5)
         if meldung and time.time() < meldung_bis:
             text(anzeige, meldung, (10, h - 12), GELB, 0.6)
-        leiste, bereiche = baue_leiste(w, knoepfe, aktiv if modus == "korrigieren" else None)
+        leiste, bereiche = baue_leiste(w, knoepfe, aktiv if modus == "pruefen" else None)
         cv2.imshow(fenster, np.vstack([anzeige, leiste]))
 
         # Eingabe: Taste oder Klick
@@ -313,14 +386,14 @@ def main() -> int:
         aktion = None
         if roh != -1:
             taste = roh & 0xFF
-            aktion = {13: "enter", 10: "enter", 27: "esc", 9: "tab"}.get(taste, chr(taste).lower())
+            aktion = {13: "enter", 10: "enter", 27: "esc", 9: "tab", 8: "zurueck"}.get(taste, chr(taste).lower())
         elif klick["pos"]:
             x, y = klick["pos"]
             klick["pos"] = None
             if y >= h:
                 aktion = next((a for x1, y1, x2, y2, a in bereiche if x1 <= x <= x2 and y1 <= y - h < y2), None)
                 aktion = aktion.lower() if aktion else None
-            elif modus == "korrigieren":
+            elif modus == "pruefen":
                 for i, o in enumerate(objekte):
                     x1, y1, x2, y2 = o["xyxy"]
                     if x1 <= x <= x2 and y1 <= y <= y2:
@@ -338,12 +411,13 @@ def main() -> int:
                     melde("Nichts erkannt, nichts zu bewerten.")
                     continue
                 eingefroren, auswahl = bild.copy(), 0
+                for o in objekte:
+                    o["geprueft"] = False
                 if aktion == "b" and any(o["klasse"] is None for o in objekte):
-                    melde("Mindestens ein Objekt ist unsicher (?). Bitte korrigieren.")
-                    auswahl = next(i for i, o in enumerate(objekte) if o["klasse"] is None)
-                    modus = "korrigieren"
+                    melde("Mindestens ein Objekt ist unsicher (?). Bitte einzeln durchgehen.")
+                    modus = "pruefen"
                 else:
-                    modus = "bestaetigen" if aktion == "b" else "korrigieren"
+                    modus = "bestaetigen" if aktion == "b" else "pruefen"
             elif aktion == "t":
                 ziel = "test" if ziel == "teach" else "teach"
                 melde(f"Gespeicherte Bilder gehen jetzt nach {'Testbilder' if ziel == 'test' else 'Teachbilder'}.")
@@ -356,14 +430,17 @@ def main() -> int:
             if aktion == "j":
                 speichern("bestaetigt")
                 modus = "live"
-            elif aktion == "k":
-                modus = "korrigieren"
-            elif aktion in ("n", "esc"):
+            elif aktion in ("n", "k"):
+                auswahl, modus = 0, "pruefen"
+            elif aktion == "esc":
                 modus = "live"
 
-        elif modus == "korrigieren":
-            if aktion in ("tab", "n"):
+        elif modus == "pruefen":
+            if aktion == "tab":
                 auswahl = (auswahl + 1) % len(objekte)
+            elif aktion == "zurueck":
+                auswahl = max(0, auswahl - 1)
+                objekte[auswahl]["geprueft"] = False
             elif aktion in KLASSEN_TASTEN:
                 neu = KLASSEN_TASTEN[aktion]
                 o = objekte[auswahl]
@@ -372,14 +449,20 @@ def main() -> int:
                     # stimmt nicht. Das Label (8 Klassen) legt beide Stufen fest, also einfach umstellen.
                     o["wuerfel"] = neu.startswith("wuerfel")
                     melde(f"Objekt {auswahl + 1} ist jetzt " + ("Wuerfel" if o["wuerfel"] else "Muenze") + ".")
-                o["klasse"] = neu        # erneut drücken überschreibt; weiter zum nächsten Objekt mit Tab/Klick
-            elif aktion == "enter":
-                offen = [i + 1 for i, o in enumerate(objekte) if o["klasse"] is None]
-                if offen:
-                    melde(f"Objekt {', '.join(map(str, offen))} hat noch keine Klasse.")
+                o["klasse"] = neu        # erneut drücken überschreibt; weiter mit J/Enter
+            elif aktion in ("j", "enter"):
+                o = objekte[auswahl]
+                if o["klasse"] is None:
+                    melde(f"Objekt {auswahl + 1} ist unsicher: bitte erst die richtige Klasse waehlen.")
                     continue
-                speichern("korrigiert")
-                modus = "live"
+                o["geprueft"] = True
+                offen = [i for i, o in enumerate(objekte) if not o["geprueft"]]
+                if offen:
+                    auswahl = next((i for i in offen if i > auswahl), offen[0])
+                else:
+                    geaendert = any(o["klasse"] != o["erkannt"] for o in objekte)
+                    speichern("korrigiert" if geaendert else "bestaetigt")
+                    modus = "live"
             elif aktion == "r":
                 pfad = args.bilder / "nachlabeln" / f"live_{zeitstempel()}.jpg"
                 schreib_jpg(pfad, eingefroren)
@@ -408,7 +491,7 @@ def main() -> int:
         if antwort == "j":
             nachtrainieren(args.bilder)
         else:
-            print("Später: starten.py -> 5 (Datensätze), dann 6 -> 2 (nur Stufe 2).")
+            print("Später: starten.py -> 8 (Gesammelte Live-Bilder einlernen).")
     return 0
 
 
