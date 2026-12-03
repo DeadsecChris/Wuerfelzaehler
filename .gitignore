@@ -15,6 +15,7 @@ gedaechtnis/
 runs/
 *.pt
 !Wuerfelprogramm/modelle/*.pt
+Wuerfelprogramm/modelle/*_vorher.pt
 
 # Vortrainierte Startmodelle lädt Ultralytics automatisch herunter
 yolo11n*.pt

@@ -13,6 +13,11 @@ Aufruf:
     python trainieren.py              voll (Stufe 1: 100, Stufe 2: 150 Epochen)
     python trainieren.py --probe      schneller Probelauf (20 / 80 Epochen), für den Laptop
     python trainieren.py --stufe 2    nur eine Stufe
+    python trainieren.py --stufe 2 --weiter
+                                      Stufe 2 schnell weitertrainieren: startet vom fertigen
+                                      modelle/stufe2.pt statt von vorn (30 Epochen). Gedacht nach
+                                      neuen Live-Bildern. Alte Bilder trainieren mit, damit das
+                                      Modell nichts vergisst; das alte Modell wird gesichert.
 Mit NVIDIA-Grafikkarte wird sie automatisch benutzt, sonst läuft es auf der CPU
 (dann dauert das volle Training mehrere Stunden: besser auf dem Gaming-PC).
 """
@@ -92,7 +97,7 @@ def ergaenze_val(stufe2: Path) -> None:
                 print(f"WARNUNG: val hatte kein Bild für '{klasse}', ein Trainingsbild wurde kopiert.")
 
 
-def stufe2(epochen: int, dev: str) -> bool:
+def stufe2(epochen: int, dev: str, weiter: bool = False) -> bool:
     from ultralytics import YOLO
 
     ordner = DATEN / "stufe2"
@@ -108,8 +113,17 @@ def stufe2(epochen: int, dev: str) -> bool:
         shutil.rmtree(trainordner)
     shutil.copytree(ordner / "train", trainordner / "train")
     shutil.copytree(ordner / "val", trainordner / "val")
-    modell = YOLO("yolo11n-cls.pt")
-    modell.train(data=str(trainordner), imgsz=96, epochs=epochen, patience=40, fliplr=0.0,
+    start = MODELLE / "stufe2.pt"
+    if weiter and start.exists():
+        sicherung = MODELLE / "stufe2_vorher.pt"
+        shutil.copy2(start, sicherung)
+        print(f"Weitertrainieren vom bisherigen Modell (Sicherung: {sicherung.name})")
+        modell = YOLO(str(start))
+    else:
+        if weiter:
+            print("Kein bisheriges modelle/stufe2.pt gefunden, Training startet von vorn.")
+        modell = YOLO("yolo11n-cls.pt")
+    modell.train(data=str(trainordner), imgsz=96, epochs=epochen, patience=10 if weiter else 40, fliplr=0.0,
                  device=dev, workers=2, project=str(LAEUFE), name="stufe2", exist_ok=True, plots=True)
     if not sichere_modell(LAEUFE / "stufe2", MODELLE / "stufe2.pt"):
         return False
@@ -136,17 +150,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stufe", choices=["1", "2", "beide"], default="beide")
     ap.add_argument("--probe", action="store_true", help="schneller Probelauf mit wenigen Epochen")
+    ap.add_argument("--weiter", action="store_true", help="Stufe 2 vom fertigen Modell aus weitertrainieren (schnell)")
     ap.add_argument("--epochen1", type=int, help="Epochen Stufe 1 (Standard 100, Probe 20)")
     ap.add_argument("--epochen2", type=int, help="Epochen Stufe 2 (Standard 150, Probe 80)")
     args = ap.parse_args()
     e1 = args.epochen1 or (20 if args.probe else 100)
-    e2 = args.epochen2 or (80 if args.probe else 150)   # Stufe 2 ist schnell (Sekunden je Epoche)
+    e2 = args.epochen2 or (30 if args.weiter else 80 if args.probe else 150)   # Stufe 2 ist schnell (Sekunden je Epoche)
 
     dev = geraet()
     start = time.time()
     ok = True
     if args.stufe in ("2", "beide"):        # Stufe 2 zuerst: geht schnell, Fehler fallen früh auf
-        ok = stufe2(e2, dev) and ok
+        ok = stufe2(e2, dev, args.weiter) and ok
     if args.stufe in ("1", "beide"):
         ok = stufe1(e1, dev) and ok
     minuten = (time.time() - start) / 60

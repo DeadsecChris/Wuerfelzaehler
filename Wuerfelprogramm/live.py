@@ -209,7 +209,7 @@ def nachtrainieren() -> None:
         print("Datensätze konnten nicht erzeugt werden, Nachtraining abgebrochen.")
         return
     print("\n2/2 Stufe 2 trainieren ...")
-    subprocess.call([sys.executable, "trainieren.py", "--stufe", "2"], cwd=ORDNER)
+    subprocess.call([sys.executable, "trainieren.py", "--stufe", "2", "--weiter"], cwd=ORDNER)
 
 
 def main() -> int:
@@ -393,7 +393,7 @@ def main() -> int:
     if gespeichert:
         print(f"{gespeichert} Bilder gespeichert.")
         try:
-            antwort = input("Jetzt nachtrainieren (Datensätze + Stufe 2, ca. 30 Min.)? [j/N]: ").strip().lower()
+            antwort = input("Jetzt nachtrainieren (Datensätze + Stufe 2 weitertrainieren)? [j/N]: ").strip().lower()
         except EOFError:
             antwort = ""
         if antwort == "j":
