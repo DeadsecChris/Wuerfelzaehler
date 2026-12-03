@@ -180,8 +180,9 @@ def zeichne_objekte(anzeige, objekte, nummern=False, auswahl=-1):
         text(anzeige, beschriftung, (max(0, min(x1, anzeige.shape[1] - tw - 4)), max(18, y1 - 6)), farbe)
 
 
-def baue_leiste(breite: int, zeilen: list[list[tuple[str, str]]]) -> tuple[np.ndarray, list]:
-    """Zeichnet eine oder mehrere Zeilen Buttons; gibt Bild und Liste (x1, y1, x2, y2, aktion) zurück."""
+def baue_leiste(breite: int, zeilen: list[list[tuple[str, str]]], aktiv: str | None = None) -> tuple[np.ndarray, list]:
+    """Zeichnet eine oder mehrere Zeilen Buttons; gibt Bild und Liste (x1, y1, x2, y2, aktion) zurück.
+    Der Button mit der Aktion `aktiv` wird grün hervorgehoben (gewählte Klasse)."""
     leiste = np.full((LEISTE * 2, breite, 3), 40, np.uint8)     # immer 2 Zeilen hoch, damit das Fenster nicht springt
     rand, abstand = 6, 6
     bereiche = []
@@ -191,8 +192,9 @@ def baue_leiste(breite: int, zeilen: list[list[tuple[str, str]]]) -> tuple[np.nd
         for i, (beschriftung, aktion) in enumerate(knoepfe):
             x1 = rand + i * (bw + abstand)
             x2 = x1 + bw
-            cv2.rectangle(leiste, (x1, y1), (x2, y2), (80, 80, 80), -1)
-            cv2.rectangle(leiste, (x1, y1), (x2, y2), (160, 160, 160), 1)
+            an = aktiv is not None and aktion.lower() == aktiv
+            cv2.rectangle(leiste, (x1, y1), (x2, y2), (0, 150, 0) if an else (80, 80, 80), -1)
+            cv2.rectangle(leiste, (x1, y1), (x2, y2), WEISS if an else (160, 160, 160), 2 if an else 1)
             skala = 0.5
             (tw, th), _ = cv2.getTextSize(beschriftung, cv2.FONT_HERSHEY_SIMPLEX, skala, 1)
             if tw > bw - 4:
@@ -281,7 +283,12 @@ def main() -> int:
                 knoepfe = [[("Ja, stimmt (J)", "j"), ("Korrigieren (K)", "k"), ("Abbrechen (N)", "n")]]
             else:
                 o = objekte[auswahl]
-                kopf1 = f"Objekt {auswahl + 1} ({'Wuerfel' if o['wuerfel'] else 'Muenze'}): richtige Klasse waehlen"
+                art = "Wuerfel" if o["wuerfel"] else "Muenze"
+                if o["klasse"] != o["erkannt"]:
+                    kopf1 = f"Objekt {auswahl + 1} ({art}): erkannt {KURZ[o['erkannt']]} -> gewaehlt {KURZ[o['klasse']]}"
+                else:
+                    kopf1 = f"Objekt {auswahl + 1} ({art}): erkannt {KURZ[o['erkannt']]}, richtige Klasse waehlen"
+                aktiv = next((k for k, v in KLASSEN_TASTEN.items() if v == o["klasse"]), None)
                 kopf2 = "Klick/Tab = Objekt  |  1-6, K, Z = Klasse  |  Enter = speichern  |  R = Rahmen falsch  |  Esc"
                 knoepfe = [[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"),
                             ("Kopf", "K"), ("Zahl", "Z")],
@@ -294,7 +301,7 @@ def main() -> int:
         text(anzeige, kopf2, (10, 54), (200, 200, 200), 0.5)
         if meldung and time.time() < meldung_bis:
             text(anzeige, meldung, (10, h - 12), GELB, 0.6)
-        leiste, bereiche = baue_leiste(w, knoepfe)
+        leiste, bereiche = baue_leiste(w, knoepfe, aktiv if modus == "korrigieren" else None)
         cv2.imshow(fenster, np.vstack([anzeige, leiste]))
 
         # Eingabe: Taste oder Klick
@@ -360,9 +367,7 @@ def main() -> int:
                     melde("Rahmen ist als " + ("Wuerfel" if o["wuerfel"] else "Muenze")
                           + " erkannt. Falsche Oberklasse? Dann R = Rahmen falsch.")
                     continue
-                o["klasse"] = neu
-                if auswahl < len(objekte) - 1:
-                    auswahl += 1
+                o["klasse"] = neu        # erneut drücken überschreibt; weiter zum nächsten Objekt mit Tab/Klick
             elif aktion == "enter":
                 offen = [i + 1 for i, o in enumerate(objekte) if o["klasse"] is None]
                 if offen:
