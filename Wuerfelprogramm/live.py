@@ -41,7 +41,7 @@ import cv2
 import numpy as np
 
 from datensaetze import KLASSEN, STANDARD_QUELLE, ausschnitt
-from kamera import kamera_quelle
+from kamera import Kamera, kamera_quelle
 
 ORDNER = Path(__file__).resolve().parent
 MODELLE = ORDNER / "modelle"
@@ -226,7 +226,7 @@ def main() -> int:
         print(f"Bilderordner nicht gefunden: {args.bilder} (Testmodus speichert dorthin). Mit --bilder angeben.")
         return 1
     quelle = kamera_quelle(args.kamera)
-    kamera = cv2.VideoCapture(quelle)
+    kamera = Kamera(quelle)
     if not kamera.isOpened():
         print(f"Kamera {args.kamera} lässt sich nicht öffnen. Andere Nummer oder URL probieren.")
         return 1
