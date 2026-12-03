@@ -134,4 +134,4 @@ Die `.gitignore` sorgt dafür, dass Bilder, Datensätze, Trainingsläufe und die
 
 ## Programm starten
 
-Nach der Einrichtung alles über **`Wuerfelprogramm/starten.py`** starten (Doppelklick oder `python starten.py`). Die Datei wechselt automatisch in die `.venv` und bietet ein Menü: Umgebung prüfen, Kameratest, Fotos aufnehmen, Label Studio, Datensätze erzeugen, Modelle trainieren, Live-Erkennung. Direkt geht es auch, z. B. `python starten.py datensaetze`. `starten.py` installiert nichts; fehlt etwas, verweist sie auf `einrichten.bat`.
+Nach der Einrichtung alles über **`Wuerfelprogramm/starten.py`** starten (Doppelklick oder `python starten.py`). Die Datei wechselt automatisch in die `.venv` und bietet ein Menü: Umgebung prüfen, Kameratest, Fotos aufnehmen, Label Studio, Datensätze erzeugen, Modelle trainieren, Live-Erkennung, Live-Bilder einlernen. Bestätigte/korrigierte Live-Bilder sammeln sich lokal in `Wuerfelprogramm/live_speicher/`, bis Punkt 8 sie einlernt und danach in den Bilderordner verschiebt. Direkt geht es auch, z. B. `python starten.py datensaetze`. `starten.py` installiert nichts; fehlt etwas, verweist sie auf `einrichten.bat`.
