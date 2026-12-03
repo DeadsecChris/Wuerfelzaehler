@@ -25,6 +25,11 @@ Ergebnis (Standard: Wuerfelprogramm/datensaetze):
     kontrolle/<klasse>/*.jpg   automatisch gefundene Rahmen zum Nachsehen
     bericht.txt   Anzahl je Klasse und Datensatz, Warnungen
 
+Live-Speicher (Wuerfelprogramm/live_speicher, gleicher Aufbau wie die Quelle):
+    Bilder aus dem Testmodus von live.py, die noch nicht eingelernt sind. Sie
+    werden immer mitgenommen und kommen (als Teachbilder) immer in train. Mit
+    --live-gewicht 3 zählen ihre Stufe-2-Ausschnitte dreifach (für einlernen.py).
+
 Teach wird in train und val aufgeteilt (val nur zur Kontrolle während des
 Trainings, Anteil einstellbar). Testbilder gehen ausschließlich in test.
 
@@ -54,6 +59,7 @@ STUFE2 = {"wuerfel_1": "augen_1", "wuerfel_2": "augen_2", "wuerfel_3": "augen_3"
           "muenze_kopf": "kopf", "muenze_zahl": "zahl"}
 BILDENDUNGEN = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 STANDARD_QUELLE = Path(r"C:\Users\chris\OneDrive\Bilder_wuerfelzaehler")
+LIVE_SPEICHER = Path(__file__).resolve().parent / "live_speicher"   # lokal, noch nicht eingelernt
 
 
 @dataclass
@@ -68,6 +74,7 @@ class Bild:
     art: str                        # "teach" oder "test"
     objekte: list[Objekt] = field(default_factory=list)
     auto_klasse: str | None = None  # Einzelaufnahme ohne Label: Rahmen wird automatisch gesucht
+    neu: bool = False               # aus dem Live-Speicher (noch nicht eingelernt)
 
 
 class Bericht:
@@ -134,12 +141,13 @@ def lies_label(labelpfad: Path, namen: list[str], bericht: Bericht) -> list[Obje
     return objekte
 
 
-def sammle_bilder(quelle: Path, bericht: Bericht) -> list[Bild]:
+def sammle_bilder(quelle: Path, bericht: Bericht, neu: bool = False) -> list[Bild]:
     bilder = []
     for ordnername, art in (("Teachbilder", "teach"), ("Testbilder", "test")):
         wurzel = quelle / ordnername
         if not wurzel.exists():
-            bericht.warnung(f"Ordner fehlt: {wurzel}")
+            if not neu:
+                bericht.warnung(f"Ordner fehlt: {wurzel}")
             continue
         for pfad in sorted(wurzel.rglob("*")):
             if pfad.suffix.lower() not in BILDENDUNGEN or "labels" in pfad.parts:
@@ -150,7 +158,7 @@ def sammle_bilder(quelle: Path, bericht: Bericht) -> list[Bild]:
                 if ordner_klasse not in STUFE2:
                     bericht.warnung(f"Unbekannter Klassenordner: {pfad.parent.relative_to(quelle)}")
                     continue
-                bilder.append(Bild(pfad, art, auto_klasse=ordner_klasse))
+                bilder.append(Bild(pfad, art, auto_klasse=ordner_klasse, neu=neu))
                 continue
             if labelpfad is None:
                 bericht.warnung(f"Kein Label: {pfad.relative_to(quelle)} (übersprungen)")
@@ -169,7 +177,7 @@ def sammle_bilder(quelle: Path, bericht: Bericht) -> list[Bild]:
                     bericht.warnung(f"Label '{objekte[0].klasse}' passt nicht zum Ordner '{ordner_klasse}': "
                                     f"{pfad.relative_to(quelle)} (Ordner gilt)")
                     objekte[0].klasse = ordner_klasse
-            bilder.append(Bild(pfad, art, objekte))
+            bilder.append(Bild(pfad, art, objekte, neu=neu))
     return bilder
 
 
@@ -339,6 +347,9 @@ def main() -> int:
     ap.add_argument("--rand", type=float, default=0.1, help="Rand um Ausschnitte für Stufe 2 (Standard 10 %%)")
     ap.add_argument("--max-seite", type=int, default=1280,
                     help="lange Bildseite für Stufe 1 begrenzen (Standard 1280, 0 = nicht verkleinern)")
+    ap.add_argument("--live", type=Path, default=LIVE_SPEICHER, help="Live-Speicher (noch nicht eingelernte Bilder)")
+    ap.add_argument("--live-gewicht", type=int, default=1,
+                    help="Stufe-2-Ausschnitte aus dem Live-Speicher so oft verwenden (Standard 1)")
     ap.add_argument("--seed", type=int, default=42, help="Zufallszahl für reproduzierbare Aufteilung")
     args = ap.parse_args()
 
@@ -350,6 +361,11 @@ def main() -> int:
     bericht.info(f"Quelle: {args.quelle}")
     bericht.info(f"Ziel:   {args.ziel}")
     bilder = sammle_bilder(args.quelle, bericht)
+    if args.live.exists():
+        neue = sammle_bilder(args.live, bericht, neu=True)
+        if neue:
+            bericht.info(f"Live-Speicher: {len(neue)} neue Bilder (noch nicht eingelernt), Gewicht {args.live_gewicht}")
+        bilder += neue
     if not bilder:
         bericht.warnung("Keine Bilder gefunden (Einzelaufnahmen in Teachbilder/einzel/<klasse>/ ablegen).")
         args.ziel.mkdir(parents=True, exist_ok=True)
@@ -358,11 +374,12 @@ def main() -> int:
 
     # Aufteilung: Teach → train/val (zufällig, aber reproduzierbar), Test → test
     rng = random.Random(args.seed)
-    teach = [b for b in bilder if b.art == "teach"]
+    teach = [b for b in bilder if b.art == "teach" and not b.neu]
     rng.shuffle(teach)
     n_val = round(len(teach) * args.val_anteil)
     split_von = {id(b): "val" for b in teach[:n_val]}
     split_von.update({id(b): "train" for b in teach[n_val:]})
+    split_von.update({id(b): "train" for b in bilder if b.art == "teach" and b.neu})  # neue immer lernen
     split_von.update({id(b): "test" for b in bilder if b.art == "test"})
 
     # Ziel neu anlegen, damit keine alten Bilder in falschen Datensätzen bleiben
@@ -391,7 +408,7 @@ def main() -> int:
         if bild.auto_klasse:
             box = finde_rahmen(daten)
             if box is None:
-                bericht.warnung(f"Kein Objekt gefunden: {bild.pfad.relative_to(args.quelle)} (übersprungen)")
+                bericht.warnung(f"Kein Objekt gefunden: {bild.pfad} (übersprungen)")
                 zaehler_auto["fehlgeschlagen"] += 1
                 continue
             bild.objekte = [Objekt(bild.auto_klasse, box)]
@@ -419,6 +436,13 @@ def main() -> int:
                     schreib_bild(stufe2 / split / STUFE2[o.klasse] / f"{name}_obj{i}_rot{grad}.jpg",
                                  cv2.rotate(teil, drehung))
                     zaehler2["train (gedreht)"][STUFE2[o.klasse]] += 1
+                # neue Live-Bilder stärker gewichten: zusätzliche Kopien (inkl. Drehungen)
+                for k in range(2, (args.live_gewicht if bild.neu else 1) + 1):
+                    for grad, drehung in ((0, None), (90, cv2.ROTATE_90_CLOCKWISE), (180, cv2.ROTATE_180),
+                                          (270, cv2.ROTATE_90_COUNTERCLOCKWISE)):
+                        schreib_bild(stufe2 / split / STUFE2[o.klasse] / f"{name}_obj{i}_rot{grad}_neu{k}.jpg",
+                                     teil if drehung is None else cv2.rotate(teil, drehung))
+                        zaehler2["train (Live-Gewicht)"][STUFE2[o.klasse]] += 1
 
         if split == "train" and pipelines:
             for v in range(1, args.varianten + 1):

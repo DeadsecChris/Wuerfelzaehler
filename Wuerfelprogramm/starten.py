@@ -8,7 +8,7 @@ Aufruf:
     Doppelklick auf starten.py             Menü
     python starten.py                      Menü
     python starten.py datensaetze          direkt einen Punkt starten
-                     pruefen | kamera | fotos | labelstudio | datensaetze | trainieren | live
+                     pruefen | kamera | fotos | labelstudio | datensaetze | trainieren | live | einlernen
 """
 import os
 import subprocess
@@ -83,9 +83,12 @@ def datensaetze() -> int:
 
 def trainieren() -> int:
     print("p = Probelauf beide Stufen (auf dem Laptop ca. 45 Min.)")
+    print("w = nur Stufe 2 weitertrainieren vom bisherigen Modell (für Live-Bilder besser Punkt 8)")
     print("2 = nur Stufe 2 (Augenzahl, Kopf/Zahl), volle Epochen, auf dem Laptop wenige Minuten")
     print("v = volles Training beide Stufen (auf dem Laptop mehrere Stunden, besser Gaming-PC)")
     art = input("Auswahl [p]: ").strip().lower() or "p"
+    if art == "w":
+        return starte(sys.executable, "trainieren.py", "--stufe", "2", "--weiter")
     if art == "2":
         return starte(sys.executable, "trainieren.py", "--stufe", "2")
     return starte(sys.executable, "trainieren.py", *(["--probe"] if art != "v" else []))
@@ -94,6 +97,15 @@ def trainieren() -> int:
 def live() -> int:
     quelle = frage_kamera()
     return starte(sys.executable, "live.py", "--kamera", quelle)
+
+
+def einlernen() -> int:
+    return starte(sys.executable, "einlernen.py")
+
+
+def anzahl_live() -> int:
+    speicher = ORDNER / "live_speicher"
+    return sum(1 for _ in speicher.rglob("*.jpg")) if speicher.exists() else 0
 
 
 def labelstudio() -> int:
@@ -112,14 +124,16 @@ PUNKTE = {
     "5": ("datensaetze", "Datensätze aus den Fotos erzeugen", datensaetze),
     "6": ("trainieren", "Modelle trainieren", trainieren),
     "7": ("live", "Live-Erkennung mit Testmodus (bestätigen/korrigieren)", live),
+    "8": ("einlernen", "Gesammelte Live-Bilder einlernen (schnell, nur die neuen + etwas Wiederholung)", einlernen),
 }
 
 
 def menue() -> None:
     while True:
         print("\n=== Würfel-Zähler ===")
-        for nr, (_, text, _) in PUNKTE.items():
-            print(f"  {nr}  {text}")
+        for nr, (name, text, _) in PUNKTE.items():
+            zusatz = f"  [{anzahl_live()} im Speicher]" if name == "einlernen" else ""
+            print(f"  {nr}  {text}{zusatz}")
         print("  q  Beenden")
         wahl = input("Auswahl: ").strip().lower()
         if wahl in ("q", "0", ""):

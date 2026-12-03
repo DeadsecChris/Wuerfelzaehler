@@ -15,12 +15,13 @@ Testmodus (Prinzip wie beim Schere-Stein-Papier-Projekt):
     Rahmen falsch (R)      im Korrigieren-Modus: Bild kommt zum Nachlabeln in Label Studio.
     Teach/Test (T)         gespeicherte Bilder gehen nach Teachbilder (Standard) oder Testbilder.
 
-Gespeichert wird in den Bilderordner (OneDrive):
-    Teachbilder/wurf/live/live_<Zeit>.jpg + .txt   Bild mit YOLO-Label (8 Klassen)
+Bestätigte/korrigierte Bilder kommen zuerst in den lokalen Live-Speicher:
+    live_speicher/Teachbilder/wurf/live/live_<Zeit>.jpg + .txt   Bild mit YOLO-Label (8 Klassen)
+Dort sammeln sie sich über mehrere Sessions, bis sie eingelernt werden
+(starten.py -> "Live-Bilder einlernen" oder beim Beenden). Danach wandern sie in den
+Bilderordner (OneDrive) zu den anderen Fotos. Direkt im Bilderordner landen:
     nachlabeln/live_<Zeit>.jpg                      Bilder mit falschen/fehlenden Rahmen
     live_protokoll.csv                              jede Bewertung (richtig/falsch)
-Beim Beenden kann direkt nachtrainiert werden (Datensätze erzeugen + Stufe 2),
-immer aus allen Originalfotos plus den gespeicherten Live-Bildern.
 
 Tasten im Livebild: B, K, T, + / - (Schwelle Stufe 1), Q = Beenden.
 
@@ -40,8 +41,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from datensaetze import KLASSEN, STANDARD_QUELLE, ausschnitt
-from kamera import kamera_quelle
+from datensaetze import KLASSEN, LIVE_SPEICHER, STANDARD_QUELLE, ausschnitt
+from kamera import Kamera, kamera_quelle
 
 ORDNER = Path(__file__).resolve().parent
 MODELLE = ORDNER / "modelle"
@@ -128,6 +129,7 @@ def schreib_jpg(pfad: Path, bild: np.ndarray) -> None:
 
 
 def speichere_gelabelt(bilder: Path, ziel: str, bild: np.ndarray, objekte: list[dict]) -> Path:
+    """bilder = Wurzel mit Teachbilder/ und Testbilder/ (hier: der lokale Live-Speicher)."""
     ordner = bilder / ("Teachbilder" if ziel == "teach" else "Testbilder") / "wurf" / "live"
     ordner.mkdir(parents=True, exist_ok=True)
     klassen_datei = ordner / "classes.txt"      # legt die Reihenfolge der Klassen-Nummern fest
@@ -203,13 +205,8 @@ def baue_leiste(breite: int, zeilen: list[list[tuple[str, str]]]) -> tuple[np.nd
 
 
 # ---------------------------------------------------------------- Hauptprogramm
-def nachtrainieren() -> None:
-    print("\n1/2 Datensätze erzeugen ...")
-    if subprocess.call([sys.executable, "datensaetze.py"], cwd=ORDNER) != 0:
-        print("Datensätze konnten nicht erzeugt werden, Nachtraining abgebrochen.")
-        return
-    print("\n2/2 Stufe 2 trainieren ...")
-    subprocess.call([sys.executable, "trainieren.py", "--stufe", "2"], cwd=ORDNER)
+def nachtrainieren(bilder: Path) -> None:
+    subprocess.call([sys.executable, "einlernen.py", "--bilder", str(bilder)], cwd=ORDNER)
 
 
 def main() -> int:
@@ -226,7 +223,7 @@ def main() -> int:
         print(f"Bilderordner nicht gefunden: {args.bilder} (Testmodus speichert dorthin). Mit --bilder angeben.")
         return 1
     quelle = kamera_quelle(args.kamera)
-    kamera = cv2.VideoCapture(quelle)
+    kamera = Kamera(quelle)
     if not kamera.isOpened():
         print(f"Kamera {args.kamera} lässt sich nicht öffnen. Andere Nummer oder URL probieren.")
         return 1
@@ -250,13 +247,13 @@ def main() -> int:
 
     def speichern(aktion: str) -> None:
         nonlocal gespeichert, bewertet, richtig_gezaehlt
-        pfad = speichere_gelabelt(args.bilder, ziel, eingefroren, objekte)
+        pfad = speichere_gelabelt(LIVE_SPEICHER, ziel, eingefroren, objekte)
         alles_richtig = all(o["klasse"] == o["erkannt"] for o in objekte)
         protokolliere(args.bilder, ziel, aktion, objekte, pfad.name)
         gespeichert += 1
         bewertet += 1
         richtig_gezaehlt += alles_richtig
-        melde(f"Gespeichert ({'Teach' if ziel == 'teach' else 'Test'}): {pfad.name}")
+        melde(f"Im Live-Speicher ({'Teach' if ziel == 'teach' else 'Test'}): {pfad.name}")
 
     while True:
         if modus == "live":
@@ -391,13 +388,15 @@ def main() -> int:
         print(f"\nTestmodus: {richtig_gezaehlt} von {bewertet} Bewertungen ganz richtig "
               f"({100 * richtig_gezaehlt / bewertet:.0f} %). Protokoll: {args.bilder / 'live_protokoll.csv'}")
     if gespeichert:
-        print(f"{gespeichert} Bilder gespeichert.")
+        print(f"{gespeichert} Bilder in den Live-Speicher gelegt (insgesamt noch nicht eingelernt: "
+              f"{sum(1 for _ in LIVE_SPEICHER.rglob('live_*.jpg'))}).")
         try:
-            antwort = input("Jetzt nachtrainieren (Datensätze + Stufe 2, ca. 30 Min.)? [j/N]: ").strip().lower()
+            antwort = input("Jetzt einlernen? Sonst bleiben sie im Speicher, bis du in starten.py "
+                            "'Live-Bilder einlernen' wählst. [j/N]: ").strip().lower()
         except EOFError:
             antwort = ""
         if antwort == "j":
-            nachtrainieren()
+            nachtrainieren(args.bilder)
         else:
             print("Später: starten.py -> 5 (Datensätze), dann 6 -> 2 (nur Stufe 2).")
     return 0
