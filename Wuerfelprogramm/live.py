@@ -7,6 +7,14 @@ Ablauf je Bild:
     4. Münze: Zahl ab 80 %, Kopf bis 20 %, dazwischen "unsicher".
     5. Ergebnis: Kopf = Summe der Augen, Zahl = Produkt.
 
+Formfilter: Ein Objekt wird erst angezeigt und mitgezählt, wenn Stufe 1 es in
+FORM_MINDEST der letzten FORM_BILDER Kamerabilder an derselben Stelle als dieselbe
+Form (Würfel bzw. Münze) gefunden hat. Kurz aufflackernde Rahmen (Fehlalarme,
+unbekannte Formen am Bildrand) werden so ignoriert: kein Rahmen, kein Ergebnis,
+nicht im Testmodus. Einmal bestätigt bleibt die Form bestätigt, solange das Objekt
+im Bild ist (auch wenn der Würfel noch rollt). Taste U blendet die unbestätigten
+Rahmen zur Kontrolle grau ein.
+
 Festhalten: Jedes Objekt wird über mehrere Kamerabilder verfolgt. Ist seine Klasse
 FEST_BILDER Bilder lang (mindestens FEST_ANTEIL davon) gleich, wird sie festgehalten
 (grün, "fest") und flackert nicht mehr. Wird das Objekt bewegt, beginnt es von vorn.
@@ -32,7 +40,8 @@ Bilderordner (OneDrive) zu den anderen Fotos. Direkt im Bilderordner landen:
     nachlabeln/live_<Zeit>.jpg                      Bilder mit falschen/fehlenden Rahmen
     live_protokoll.csv                              jede Bewertung (richtig/falsch)
 
-Tasten im Livebild: B = bestätigen, K = durchgehen, T, + / - (Schwelle Stufe 1), Q = Beenden.
+Tasten im Livebild: B = bestätigen, K = durchgehen, T, U = unbestätigte Rahmen zeigen,
++ / - (Schwelle Stufe 1), Q = Beenden.
 
 Aufruf:  python live.py [--kamera 0|URL] [--schwelle 0.5] [--bilder ORDNER]
 """
@@ -59,6 +68,8 @@ MODELLE = ORDNER / "modelle"
 GRUEN, GELB, ROT, WEISS, GRAU, BLAU = (0, 200, 0), (0, 220, 255), (0, 0, 255), (255, 255, 255), (90, 90, 90), (255, 160, 0)
 FEST_BILDER = 8                                # so viele Kamerabilder ...
 FEST_ANTEIL = 0.8                              # ... davon mind. 80 % gleich -> Klasse festhalten
+FORM_BILDER = 5                                # Formfilter: in den letzten 5 Kamerabildern ...
+FORM_MINDEST = 4                               # ... mind. 4-mal dieselbe Form -> Objekt zählt
 LEISTE = 56                                    # Höhe der Button-Leiste unter dem Bild
 KLASSEN_TASTEN = {"1": "wuerfel_1", "2": "wuerfel_2", "3": "wuerfel_3", "4": "wuerfel_4",
                   "5": "wuerfel_5", "6": "wuerfel_6", "k": "muenze_kopf", "z": "muenze_zahl"}
@@ -129,26 +140,45 @@ def _verschoben(alt, neu) -> bool:
     return math.hypot(dx, dy) > 0.3 * groesse
 
 
+def _abstand(a, b) -> float:
+    """Abstand der Mitten, gemessen in Objektgrößen."""
+    groesse = max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1], 1)
+    return math.hypot((a[0] + a[2] - b[0] - b[2]) / 2, (a[1] + a[3] - b[1] - b[3]) / 2) / groesse
+
+
 class Verfolger:
     """Verfolgt die Objekte über mehrere Kamerabilder und hält sichere Klassen fest."""
 
     def __init__(self) -> None:
         self.spuren: list[dict] = []
 
-    def aktualisiere(self, objekte: list[dict]) -> None:
+    def aktualisiere(self, objekte: list[dict]) -> list[dict]:
+        """Gibt nur die Objekte zurück, deren Form bestätigt ist (Formfilter)."""
         for s in self.spuren:
             s["gefunden"] = False
         for o in sorted(objekte, key=lambda o: -o["conf"]):
             kandidaten = [(_iou(o["xyxy"], s["xyxy"]), s) for s in self.spuren if not s["gefunden"]]
             wert, spur = max(kandidaten, key=lambda k: k[0], default=(0.0, None))
             if spur is None or wert < 0.3:
-                spur = dict(verlauf=deque(maxlen=FEST_BILDER), fest=None)
+                # schnell bewegt (rollt): nächste Spur, deren Mitte höchstens eine Objektgröße entfernt ist
+                nah = [(_abstand(o["xyxy"], s["xyxy"]), s) for s in self.spuren if not s["gefunden"]]
+                d, s_nah = min(nah, key=lambda k: k[0], default=(math.inf, None))
+                if s_nah is not None and d <= 1.0:
+                    wert, spur = 1.0, s_nah
+            if spur is None or wert < 0.3:
+                spur = dict(verlauf=deque(maxlen=FEST_BILDER), fest=None,
+                            formen=deque(maxlen=FORM_BILDER), form_ok=False)
                 self.spuren.append(spur)
             elif _verschoben(spur["xyxy"], o["xyxy"]):
                 spur["verlauf"].clear()
                 spur["fest"] = None
             spur.update(xyxy=o["xyxy"], gefunden=True, weg=0)
             spur["verlauf"].append((o["wuerfel"], o["klasse"]))
+            spur["formen"].append(o["wuerfel"])
+            if not spur["form_ok"]:
+                form, anzahl = Counter(f for f in spur["formen"] if f is not None).most_common(1)[0]
+                spur["form_ok"] = anzahl >= FORM_MINDEST
+            o["bestaetigt"] = spur["form_ok"]
             if len(spur["verlauf"]) == FEST_BILDER:
                 (wuerfel, klasse), anzahl = Counter(spur["verlauf"]).most_common(1)[0]
                 if klasse is not None and anzahl >= FEST_ANTEIL * FEST_BILDER:
@@ -163,7 +193,9 @@ class Verfolger:
         for s in self.spuren:
             if not s["gefunden"]:
                 s["weg"] += 1
+                s["formen"].append(None)               # in diesem Bild nicht gesehen
         self.spuren = [s for s in self.spuren if s["weg"] <= 5]   # ca. 5 Bilder verschwunden -> vergessen
+        return [o for o in objekte if o["bestaetigt"]]
 
 
 def ergebnis_text(objekte: list[dict]) -> str:
@@ -230,6 +262,14 @@ def protokolliere(bilder: Path, ziel: str, aktion: str, objekte: list[dict], dat
 def text(bild, t, pos, farbe=WEISS, skala=0.6):
     cv2.putText(bild, t, pos, cv2.FONT_HERSHEY_SIMPLEX, skala, (0, 0, 0), 4, cv2.LINE_AA)
     cv2.putText(bild, t, pos, cv2.FONT_HERSHEY_SIMPLEX, skala, farbe, 1 if skala < 0.8 else 2, cv2.LINE_AA)
+
+
+def zeichne_unbestaetigte(anzeige, objekte):
+    """Nur zur Kontrolle (Taste U): Rahmen, die der Formfilter (noch) ignoriert."""
+    for o in objekte:
+        x1, y1, x2, y2 = o["xyxy"]
+        cv2.rectangle(anzeige, (x1, y1), (x2, y2), GRAU, 1)
+        text(anzeige, f"ignoriert {o['conf']:.0%}", (x1, max(14, y1 - 4)), GRAU, 0.45)
 
 
 def zeichne_objekte(anzeige, objekte, nummern=False, auswahl=-1):
@@ -309,6 +349,7 @@ def main() -> int:
     modus = "live"                 # live | bestaetigen | pruefen
     verfolger = Verfolger()
     eingefroren, objekte, auswahl = None, [], 0
+    zeige_unbestaetigt = False
     bewertet = richtig_gezaehlt = gespeichert = 0
     meldung, meldung_bis = "", 0.0
     fps, letzte = 0.0, time.time()
@@ -334,22 +375,29 @@ def main() -> int:
             if not ok:
                 print("Kein Bild von der Kamera.")
                 break
-            objekte = erkenne(m1, m2, bild, schwelle)
-            verfolger.aktualisiere(objekte)
+            alle = erkenne(m1, m2, bild, schwelle)
+            objekte = verfolger.aktualisiere(alle)          # nur Objekte mit bestätigter Form
             anzeige = bild.copy()
+            if zeige_unbestaetigt:
+                zeichne_unbestaetigte(anzeige, [o for o in alle if not o["bestaetigt"]])
             zeichne_objekte(anzeige, objekte)
             jetzt = time.time()
             fps = 0.9 * fps + 0.1 / max(jetzt - letzte, 1e-6)
             letzte = jetzt
             n_fest = sum(o["fest"] for o in objekte)
-            if objekte and n_fest < len(objekte):
+            if alle and not objekte:
+                kopf1 = "Pruefe Form ..."
+            elif objekte and n_fest < len(objekte):
                 kopf1 = f"Ruhig halten ... {n_fest} von {len(objekte)} Objekten fest"
             else:
                 kopf1 = ergebnis_text(objekte)
             quote = f"  |  Testmodus: {richtig_gezaehlt}/{bewertet} richtig" if bewertet else ""
-            kopf2 = f"{fps:.0f} FPS  |  Schwelle {schwelle:.0%}  |  Ziel: {'TEACH' if ziel == 'teach' else 'TEST'}{quote}"
+            ignoriert = f"  |  ignoriert: {len(alle) - len(objekte)}" if zeige_unbestaetigt else ""
+            kopf2 = (f"{fps:.0f} FPS  |  Schwelle {schwelle:.0%}  |  Ziel: {'TEACH' if ziel == 'teach' else 'TEST'}"
+                     f"{quote}{ignoriert}")
             knoepfe = [[("Bestaetigen (B)", "b"), ("Durchgehen (K)", "k"),
-                        (f"Ziel: {'Teach' if ziel == 'teach' else 'Test'} (T)", "t"), ("Beenden (Q)", "q")]]
+                        (f"Ziel: {'Teach' if ziel == 'teach' else 'Test'} (T)", "t"),
+                        (f"Ignorierte {'aus' if zeige_unbestaetigt else 'an'} (U)", "u"), ("Beenden (Q)", "q")]]
         else:
             anzeige = eingefroren.copy()
             zeichne_objekte(anzeige, objekte, nummern=True, auswahl=auswahl if modus == "pruefen" else -1)
@@ -421,6 +469,9 @@ def main() -> int:
             elif aktion == "t":
                 ziel = "test" if ziel == "teach" else "teach"
                 melde(f"Gespeicherte Bilder gehen jetzt nach {'Testbilder' if ziel == 'test' else 'Teachbilder'}.")
+            elif aktion == "u":
+                zeige_unbestaetigt = not zeige_unbestaetigt
+                melde("Unbestaetigte Rahmen werden " + ("grau angezeigt." if zeige_unbestaetigt else "ausgeblendet."))
             elif aktion in ("+", "="):
                 schwelle = min(0.95, schwelle + 0.05)
             elif aktion == "-":
