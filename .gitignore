@@ -26,3 +26,6 @@ einrichten.log
 # zuletzt benutzte Kamera (starten.py)
 Wuerfelprogramm/.letzte_kamera
 Wuerfelprogramm/live_speicher/
+
+# Konfusionsmatrizen der Testberichte gehören ins Repo
+!berichte/**/matrix_*.png

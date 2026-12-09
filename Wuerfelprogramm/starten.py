@@ -8,7 +8,7 @@ Aufruf:
     Doppelklick auf starten.py             Menü
     python starten.py                      Menü
     python starten.py datensaetze          direkt einen Punkt starten
-                     pruefen | kamera | fotos | labelstudio | datensaetze | trainieren | live | einlernen
+                     pruefen | kamera | fotos | labelstudio | datensaetze | trainieren | live | einlernen | abschlusstest
 """
 import os
 import subprocess
@@ -103,6 +103,10 @@ def einlernen() -> int:
     return starte(sys.executable, "einlernen.py")
 
 
+def abschlusstest() -> int:
+    return starte(sys.executable, "abschlusstest.py")
+
+
 def anzahl_live() -> int:
     speicher = ORDNER / "live_speicher"
     return sum(1 for _ in speicher.rglob("*.jpg")) if speicher.exists() else 0
@@ -125,6 +129,7 @@ PUNKTE = {
     "6": ("trainieren", "Modelle trainieren", trainieren),
     "7": ("live", "Live-Erkennung mit Testmodus (bestätigen/korrigieren)", live),
     "8": ("einlernen", "Gesammelte Live-Bilder einlernen (schnell, nur die neuen + etwas Wiederholung)", einlernen),
+    "9": ("abschlusstest", "Großer Abschlusstest: alle Testbilder, Konfusionsmatrix + Zahlen", abschlusstest),
 }
 
 
