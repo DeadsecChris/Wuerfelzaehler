@@ -24,6 +24,23 @@ Team Christian Maschke und Niklas Bäricke · Stand 09.12.2026
 
 Zeile = echte Klasse, Spalte = Antwort des Programms. Grün = richtig, rot = falsch.
 
+Kennzahlen pro Klasse (Abschlusstest):
+
+| Klasse | Objekte | richtig | Recall | Präzision | F1 |
+|---|---|---|---|---|---|
+| 1 | 12 | 12 | 100,0 % | 85,7 % | 92,3 % |
+| 2 | 11 | 9 | 81,8 % | 100,0 % | 90,0 % |
+| 3 | 12 | 11 | 91,7 % | 100,0 % | 95,7 % |
+| 4 | 12 | 12 | 100,0 % | 80,0 % | 88,9 % |
+| 5 | 14 | 13 | 92,9 % | 92,9 % | 92,9 % |
+| 6 | 10 | 9 | 90,0 % | 90,0 % | 90,0 % |
+| Kopf | 11 | 9 | 81,8 % | 100,0 % | 90,0 % |
+| Zahl | 10 | 10 | 100,0 % | 83,3 % | 90,9 % |
+
+- **Recall:** Anteil der echten Objekte einer Klasse, die richtig erkannt wurden.
+- **Präzision:** Wenn das Programm diese Klasse anzeigt, wie oft das stimmt.
+- **F1:** Mittel aus beiden (harmonisches Mittel), eine Gesamtnote pro Klasse.
+
 - Früher waren vor allem 5 und 6 vertauscht. Jetzt gibt es nur noch einzelne Fehler direkt neben der Diagonale (2→4, 3→4, 5↔6, Kopf→Zahl).
 - Würfel und Münze werden nie verwechselt, und kein Objekt wird übersehen.
 - 4 der 7 Fehler kommen von einem etwas zu großen Rahmen, die anderen 3 von schräg fotografierten oder sehr kleinen Würfeln.
